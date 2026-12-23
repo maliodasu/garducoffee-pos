@@ -1,0 +1,15 @@
+:root {
+  --forest: #173e32;
+  --forest-deep: #12352a;
+  --leaf: #d9f06a;
+  --leaf-muted: #edf4d3;
+  --canvas: #f7f8f5;
+  --paper: #ffffff;
+  --ink: #1d2823;
+  --muted: #818a84;
+  --line: #e8ebe6;
+  --soft: #f1f3ef;
+  --coral: #cd7556;
+  --sans: "Segoe UI", "Trebuchet MS", sans-serif;
+  --display: "Trebuchet MS", "Segoe UI", sans-serif;
+}

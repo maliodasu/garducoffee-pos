@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "gardu-coffee-pos",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-12-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "SHOP_ID": "gardu-coffee-demo"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "garducoffee-pos-db",
+      "database_id": "ed53ac8c-6aae-4f90-b195-f912d7efefb4",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

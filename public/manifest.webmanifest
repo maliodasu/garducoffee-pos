@@ -1,0 +1,17 @@
+{
+  "name": "Gardu Coffee POS",
+  "short_name": "Gardu POS",
+  "description": "Kasir lokal-first Gardu Coffee",
+  "lang": "id-ID",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f8f5",
+  "theme_color": "#173e32",
+  "icons": [{
+    "src": "/gardu-icon.svg",
+    "sizes": "any",
+    "type": "image/svg+xml",
+    "purpose": "any maskable"
+  }]
+}
