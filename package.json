@@ -7,9 +7,13 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "deploy": "cf deploy"
   },
   "dependencies": {
+    "@fontsource/gochi-hand": "^6.0.0",
+    "@fontsource/montserrat": "^6.0.1",
+    "@fontsource/poppins": "^6.0.0",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "hono": "^5.0.5",
@@ -19,13 +23,16 @@
     "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "cf": "^1.4.0",
     "oxlint": "^1.98.0",
     "typescript": "~7.1.2",
-    "vite": "^8.4.5"
+    "vite": "^8.4.6",
+    "wrangler": "^4.177.0"
   }
 }

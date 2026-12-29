@@ -10,6 +10,18 @@
   --line: #e8ebe6;
   --soft: #f1f3ef;
   --coral: #cd7556;
-  --sans: "Segoe UI", "Trebuchet MS", sans-serif;
-  --display: "Trebuchet MS", "Segoe UI", sans-serif;
+  --font-display: "Trebuchet MS", "Segoe UI", sans-serif;
+  --font-sans: "Montserrat", system-ui, -apple-system, sans-serif;
+  --font-accent: "Poppins", "Montserrat", sans-serif;
 }
+
+/* To switch the wordmark to More Sugar, place the licensed WOFF2 in public/fonts,
+   uncomment this face, then put "More Sugar" before "Gochi Hand" in --font-display.
+@font-face {
+  font-family: "More Sugar";
+  src: url("/fonts/MoreSugar-Regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+*/

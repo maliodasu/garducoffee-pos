@@ -2,17 +2,26 @@ import { Hono } from 'hono'
 type D1Result<T = Record<string, unknown>> = { results: T[]; success: boolean; meta?: Record<string, unknown> }
 type D1PreparedStatement = { bind(...values: unknown[]): D1PreparedStatement; first<T = Record<string, unknown>>(): Promise<T | null>; all<T = Record<string, unknown>>(): Promise<D1Result<T>> }
 type D1Database = { prepare(query: string): D1PreparedStatement; batch<T = unknown>(statements: D1PreparedStatement[]): Promise<T[]> }
-type Bindings = { DB: D1Database; SYNC_SECRET: string; SHOP_ID: string }
+type Fetcher = { fetch(request: Request): Promise<Response> }
+type Bindings = { DB: D1Database; SYNC_SECRET: string; SHOP_ID: string; ASSETS: Fetcher }
 type Mutation = { id: string; operationId: string; entity: 'sale' | 'catalog' | 'register'; entityId: string; payload: RecordValue; createdAt: string }
 type RecordValue = Record<string, unknown>
 
 const api = new Hono<{ Bindings: Bindings }>().basePath('/api')
+const app = api
 const MAX_BATCH_SIZE = 50
 const MAX_BODY_BYTES = 512 * 1024
 const isRecord = (value: unknown): value is RecordValue => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 const text = (value: unknown, max = 500): string => typeof value === 'string' ? value.slice(0, max) : ''
 const number = (value: unknown): number => typeof value === 'number' && Number.isFinite(value) ? value : 0
 const bool = (value: unknown): number => value === true || value === 1 ? 1 : 0
+function databaseFailure(error: unknown): { error: string; code: string; status: 400 | 503 } {
+  const message = error instanceof Error ? error.message : ''
+  const permanent = /no such (?:table|column)|has no column named|foreign key constraint failed|unique constraint failed|check constraint failed|not null constraint failed|datatype mismatch|constraint failed/i.test(message)
+  return permanent
+    ? { error: 'Skema atau constraint D1 menolak mutasi.', code: 'D1_SCHEMA_OR_CONSTRAINT', status: 400 }
+    : { error: 'Penyimpanan D1 sementara tidak tersedia.', code: 'D1_UNAVAILABLE', status: 503 }
+}
 
 function parseMutation(value: unknown): Mutation | null {
   if (!isRecord(value) || !isRecord(value.payload)) return null
@@ -181,19 +190,23 @@ const settingsFields = { shop_id: 'shopId', shop_name: 'shopName', currency_digi
 const inventoryFields = { shop_id: 'shopId', product_id: 'productId', reorder_level: 'reorderLevel', updated_at: 'updatedAt' }
 
 api.use('*', async (c, next) => {
-  if (!c.env.SYNC_SECRET || c.req.header('X-Sync-Secret') !== c.env.SYNC_SECRET) return c.json({ error: 'Unauthorized' }, 401)
+  if (!c.env.SYNC_SECRET?.trim() || !c.env.SHOP_ID?.trim()) return c.json({ error: 'Konfigurasi sync server belum lengkap.', code: 'SYNC_CONFIG_MISSING' }, 503)
+  if (c.req.header('X-Sync-Secret') !== c.env.SYNC_SECRET.trim()) return c.json({ error: 'Unauthorized' }, 401)
   await next()
 })
 
 api.get('/health', async (c) => {
-  try { await c.env.DB.prepare('SELECT id FROM shop_settings WHERE shop_id=? LIMIT 1').bind(c.env.SHOP_ID).first(); return c.json({ status: 'ok', database: 'connected', time: new Date().toISOString() }) }
-  catch { return c.json({ status: 'degraded', database: 'unavailable' }, 503) }
+  try { await c.env.DB.prepare('SELECT id FROM shop_settings WHERE shop_id=? LIMIT 1').bind(c.env.SHOP_ID.trim()).first(); return c.json({ status: 'ok', database: 'connected', time: new Date().toISOString() }) }
+  catch (error) {
+    const failure = databaseFailure(error)
+    return c.json({ status: 'degraded', database: 'unavailable', code: failure.code }, failure.status)
+  }
 })
 
 api.get('/bootstrap', async (c) => {
   const shopId = c.req.query('shop_id')?.trim()
   if (!shopId || shopId.length > 180) return c.json({ error: 'shop_id wajib diisi.' }, 400)
-  if (shopId !== c.env.SHOP_ID) return c.json({ error: 'Toko tidak diizinkan.' }, 403)
+  if (shopId !== c.env.SHOP_ID.trim()) return c.json({ error: 'Toko tidak diizinkan.' }, 403)
   const { DB } = c.env
   try {
     const [settings, categories, products, variants, inventory] = await Promise.all([
@@ -204,13 +217,16 @@ api.get('/bootstrap', async (c) => {
       DB.prepare('SELECT * FROM inventory WHERE shop_id=? ORDER BY product_id').bind(shopId).all(),
     ])
     return c.json({ settings: settings ? camelRow(settings, settingsFields) : null, categories: categories.results.map((row) => camelRow(row, categoryFields)), products: products.results.map((row) => camelRow(row, productFields)), variants: variants.results.map((row) => camelRow(row, variantFields)), inventory: inventory.results.map((row) => camelRow(row, inventoryFields)) })
-  } catch { return c.json({ error: 'Data katalog belum tersedia.' }, 503) }
+  } catch (error) {
+    const failure = databaseFailure(error)
+    return c.json({ error: failure.error, code: failure.code }, failure.status)
+  }
 })
 
 api.post('/sync/push', async (c) => {
   const shopId = c.req.query('shop_id')?.trim()
   if (!shopId || shopId.length > 180) return c.json({ error: 'shop_id wajib diisi.' }, 400)
-  if (shopId !== c.env.SHOP_ID) return c.json({ error: 'Toko tidak diizinkan.' }, 403)
+  if (shopId !== c.env.SHOP_ID.trim()) return c.json({ error: 'Toko tidak diizinkan.' }, 403)
   const length = Number(c.req.header('content-length') || 0)
   if (length > MAX_BODY_BYTES) return c.json({ error: 'Batch melebihi batas 512 KB.' }, 413)
   let body: unknown
@@ -227,7 +243,9 @@ api.post('/sync/push', async (c) => {
     for (const mutation of batch) {
       const alreadyApplied = await c.env.DB.prepare('SELECT operation_id FROM sync_mutations WHERE shop_id=? AND operation_id=?').bind(shopId, mutation.operationId).first()
       if (alreadyApplied) { accepted.push(mutation.operationId); continue }
-      const effects = mutationStatements(c.env.DB, shopId, mutation, now)
+      let effects: D1PreparedStatement[]
+      try { effects = mutationStatements(c.env.DB, shopId, mutation, now) }
+      catch (error) { return c.json({ error: error instanceof Error ? error.message : 'Mutasi tidak valid.', code: 'INVALID_MUTATION' }, 400) }
       const marker = c.env.DB.prepare('INSERT INTO sync_mutations (id,shop_id,operation_id,entity,entity_id,payload_json,created_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(shop_id,operation_id) DO NOTHING')
         .bind(mutation.id, shopId, mutation.operationId, mutation.entity, mutation.entityId, JSON.stringify(mutation.payload), mutation.createdAt)
       if (mutation.entity === 'sale' && !text(mutation.payload.action, 60)) {
@@ -240,8 +258,9 @@ api.post('/sync/push', async (c) => {
     }
     return c.json({ accepted, syncedAt: now })
   } catch (error) {
-    console.error('D1 sync batch rejected', error instanceof Error ? error.message : 'unknown error')
-    return c.json({ error: 'Batch sync gagal divalidasi atau disimpan.' }, 400)
+    console.error('D1 sync batch failed', error instanceof Error ? error.message : 'unknown error')
+    const failure = databaseFailure(error)
+    return c.json({ error: failure.error, code: failure.code }, failure.status)
   }
 })
 
@@ -258,7 +277,7 @@ api.get('/sync/pull', async (c) => {
   } else if (Number.isNaN(Date.parse(since))) return c.json({ error: 'shop_id dan cursor timestamp valid wajib diisi.' }, 400)
   else cursorState = { since, cutoff: new Date().toISOString(), offsets: {} }
   if (!shopId || shopId.length > 180 || Number.isNaN(Date.parse(cursorState.since)) || Number.isNaN(Date.parse(cursorState.cutoff))) return c.json({ error: 'shop_id dan cursor valid wajib diisi.' }, 400)
-  if (shopId !== c.env.SHOP_ID) return c.json({ error: 'Toko tidak diizinkan.' }, 403)
+  if (shopId !== c.env.SHOP_ID.trim()) return c.json({ error: 'Toko tidak diizinkan.' }, 403)
   const { DB } = c.env
   const cutoff = Object.keys(cursorState.offsets).length ? cursorState.cutoff : new Date().toISOString()
   const limit = 100
@@ -277,7 +296,12 @@ api.get('/sync/pull', async (c) => {
     const hasMore = Object.keys(offsets).length > 0 && (Object.keys(results) as Array<keyof typeof results>).some((key) => results[key].results.length === limit)
     const nextCursor = hasMore ? JSON.stringify({ since: cursorState.since, cutoff, offsets }) : cutoff
     return c.json({ categories: categories.results.map((row) => camelRow(row, categoryFields)), products: products.results.map((row) => camelRow(row, productFields)), variants: variants.results.map((row) => camelRow(row, variantFields)), inventory: inventory.results.map((row) => camelRow(row, inventoryFields)), settings: settings.results.map((row) => camelRow(row, settingsFields)), cursor: nextCursor, hasMore })
-  } catch { return c.json({ error: 'Pembaruan katalog tidak dapat diambil.' }, 503) }
+  } catch (error) {
+    const failure = databaseFailure(error)
+    return c.json({ error: failure.error, code: failure.code }, failure.status)
+  }
 })
 
-export const onRequest = async (context: { request: Request; env: Bindings; waitUntil(promise: Promise<unknown>): void; passThroughOnException(): void }) => api.fetch(context.request, context.env, { waitUntil: context.waitUntil.bind(context), passThroughOnException: context.passThroughOnException.bind(context) } as never)
+api.all('*', (c) => c.env.ASSETS.fetch(c.req.raw))
+
+export default app

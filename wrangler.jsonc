@@ -1,11 +1,17 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "gardu-coffee-pos",
-  "pages_build_output_dir": "./dist",
+  "name": "garducoffee-pos",
+  "main": "./worker/index.ts",
   "compatibility_date": "2026-12-23",
   "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
   "vars": {
-    "SHOP_ID": "gardu-coffee-demo"
+    "SHOP_ID": "garducoffee-demo"
   },
   "d1_databases": [
     {

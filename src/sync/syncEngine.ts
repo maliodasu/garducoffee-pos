@@ -11,6 +11,17 @@ export type SyncStatus = {
 }
 
 type Listener = (status: SyncStatus) => void
+class SyncHttpError extends Error {
+  readonly status: number
+  readonly code: string | undefined
+
+  constructor(status: number, code: string | undefined, message: string) {
+    super(message)
+    this.status = status
+    this.code = code
+    this.name = 'SyncHttpError'
+  }
+}
 type PullPayload = {
   categories: Array<Record<string, unknown>>
   products: Array<Record<string, unknown>>
@@ -63,8 +74,8 @@ async function request<T>(path: string, init: RequestInit = {}, allowPrompt = fa
   })
   if (!response.ok) {
     if (response.status === 401) sessionStorage.removeItem(SECRET_KEY)
-    const data = await response.json().catch(() => null) as { error?: string } | null
-    throw new Error(data?.error || 'Server sync merespons ' + response.status + '.')
+    const data = await response.json().catch(() => null) as { error?: string; code?: string } | null
+    throw new SyncHttpError(response.status, data?.code, 'HTTP ' + response.status + ': ' + (data?.error || 'Server sync gagal merespons.'))
   }
   return response.json() as Promise<T>
 }
@@ -265,7 +276,8 @@ async function runSync(force = false) {
       const remaining = await db.syncQueue.where('status').anyOf('pending', 'failed').count()
       const message = error instanceof Error ? error.message : 'Sinkronisasi gagal.'
       publish({ pending: remaining, error: message.slice(0, 180) })
-      if (navigator.onLine && sessionStorage.getItem(SECRET_KEY) && !message.includes('Unauthorized')) scheduleRetry()
+      const retryable = !(error instanceof SyncHttpError) || ((error.status >= 500 || error.status === 408 || error.status === 429) && error.code !== 'D1_SCHEMA_OR_CONSTRAINT' && error.code !== 'SYNC_CONFIG_MISSING')
+      if (navigator.onLine && sessionStorage.getItem(SECRET_KEY) && retryable) scheduleRetry()
     } finally {
       publish({ running: false, online: navigator.onLine })
       runningPromise = null

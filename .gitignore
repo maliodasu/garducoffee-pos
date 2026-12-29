@@ -24,3 +24,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+.env
+
+.dev.vars*
+!.dev.vars.example
+!.env.example
+.cloudflare/

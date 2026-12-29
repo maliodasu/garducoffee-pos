@@ -2,21 +2,37 @@
 @import "./styles/tokens.css";
 
 * { box-sizing: border-box; }
-html { min-width: 360px; background: var(--canvas); }
+html { min-width: 360px; background: var(--canvas); font-family: var(--font-sans); }
 body {
   margin: 0;
   min-width: 360px;
   min-height: 100vh;
   color: var(--ink);
   background: var(--canvas);
-  font-family: var(--sans);
+  font-family: var(--font-sans);
   font-size: 14px;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
-button, input { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button { color: inherit; }
+.cart-panel,
+.payment-dialog,
+.register-summary,
+.register-meta,
+.receipt-paper,
+.sales-table,
+.product-info b,
+.line-total,
+.quantity-control span,
+.item-count,
+.discount-input-wrap,
+.checkout-button,
+.cash-shortcuts,
+.change-row strong,
+.register-action-button,
+#print-receipt { font-variant-numeric: tabular-nums; }
 button:focus-visible, input:focus-visible { outline: 3px solid rgba(142, 183, 112, .7); outline-offset: 2px; }
 button:disabled { cursor: not-allowed; }
 ::selection { color: white; background: var(--forest); }
